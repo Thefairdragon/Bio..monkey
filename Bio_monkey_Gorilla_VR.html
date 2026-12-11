@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Bio.monkey VR — Arm Locomotion</title>
+<script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
+<style>
+html,body{margin:0;background:#101b24;color:white;font-family:Arial,sans-serif}
+#help{position:fixed;z-index:5;top:10px;left:10px;right:10px;text-align:center;background:#102b32dd;padding:11px;border-radius:12px;font-size:13px;line-height:1.4}
+#help button{background:#e8b83d;color:#17232b;border:0;border-radius:9px;padding:9px 15px;font-weight:bold;margin:5px}
+#status{display:inline-block;margin-left:5px}
+a-scene{height:100vh;width:100vw}
+</style>
+</head>
+<body>
+<div id="help"><b>🐒 BIO.MONKEY VR — ARM LOCOMOTION</b><br>
+Push your hands against platforms to move. Swing your arms to propel yourself. No joystick walking.<br>
+Press trigger or grip to jump. Use the VR button to enter Quest mode.<br>
+<button id="start">RESET COURSE</button><span id="status">Ready to play!</span></div>
+<a-scene renderer="antialias:true; colorManagement:true" vr-mode-ui="enabled:true" background="color:#8bd5f2">
+ <a-sky color="#8bd5f2"></a-sky>
+ <a-light type="ambient" color="#fff" intensity="1.15"></a-light>
+ <a-light type="directional" position="-4 10 5" intensity="1.5"></a-light>
+ <a-plane rotation="-90 0 0" width="200" height="200" color="#397b57" position="0 -5 0"></a-plane>
+ <a-entity id="course">
+  <a-box position="0 0 -1" width="5" height=".5" depth="5" color="#38a66f"></a-box>
+  <a-box position="0 -.2 -1" width="5.2" height=".25" depth="5.2" color="#246849"></a-box>
+  <a-box position="0 .2 -5" width="2.5" height=".4" depth="2.5" color="#64d49a"></a-box>
+  <a-box position="2 .5 -8.5" width="2.5" height=".4" depth="2.5" color="#49b982"></a-box>
+  <a-box position="-1 .8 -12" width="2.5" height=".4" depth="2.5" color="#64d49a"></a-box>
+  <a-box position="-2 1.1 -15.5" width="2.5" height=".4" depth="2.5" color="#49b982"></a-box>
+  <a-box position="0 1.4 -19" width="2.5" height=".4" depth="2.5" color="#64d49a"></a-box>
+  <a-box position="2 1.7 -22.5" width="2.5" height=".4" depth="2.5" color="#49b982"></a-box>
+  <a-box position="0 2 -26" width="3" height=".4" depth="3" color="#e7b936"></a-box>
+  <a-cylinder position="-5 1 -7" radius=".35" height="5" color="#79502e"></a-cylinder>
+  <a-sphere position="-5 4 -7" radius="2" color="#23834f"></a-sphere>
+  <a-cylinder position="5 1 -15" radius=".35" height="5" color="#79502e"></a-cylinder>
+  <a-sphere position="5 4 -15" radius="2" color="#23834f"></a-sphere>
+  <a-cylinder position="-5 1 -22" radius=".35" height="5" color="#79502e"></a-cylinder>
+  <a-sphere position="-5 4 -22" radius="2" color="#23834f"></a-sphere>
+  <a-torus position="2 .95 -8.5" rotation="90 0 0" radius=".55" radius-tubular=".12" color="#f06b42"></a-torus>
+  <a-torus position="0 1.85 -19" rotation="90 0 0" radius=".55" radius-tubular=".12" color="#f06b42"></a-torus>
+  <a-text value="CHECKPOINT" position="-2 2 -15.5" align="center" color="#173b2d" width="5"></a-text>
+  <a-text value="FINISH!" position="0 3 -26" align="center" color="#fff4b0" width="6"></a-text>
+ </a-entity>
+ <a-entity id="rig" position="0 0.05 0">
+  <a-camera id="cam" position="0 1.6 0" wasd-controls-enabled="false" look-controls="pointerLockEnabled:false"></a-camera>
+  <a-entity id="leftHand" tracked-controls="hand:left">
+   <a-sphere radius=".105" color="#f2c28b" material="roughness:.7"></a-sphere>
+  </a-entity>
+  <a-entity id="rightHand" tracked-controls="hand:right">
+   <a-sphere radius=".105" color="#f2c28b" material="roughness:.7"></a-sphere>
+  </a-entity>
+ </a-entity>
+</a-scene>
+<script>
+(()=>{
+const scene=document.querySelector('a-scene'),rig=document.querySelector('#rig'),cam=document.querySelector('#cam');
+const hands=[document.querySelector('#leftHand'),document.querySelector('#rightHand')];
+const status=document.querySelector('#status'),resetBtn=document.querySelector('#start');
+const pads=[
+{x:0,z:-1,y:.25,w:5,d:5},{x:0,z:-5,y:.4,w:2.5,d:2.5},
+{x:2,z:-8.5,y:.7,w:2.5,d:2.5},{x:-1,z:-12,y:1,w:2.5,d:2.5},
+{x:-2,z:-15.5,y:1.3,w:2.5,d:2.5},{x:0,z:-19,y:1.6,w:2.5,d:2.5},
+{x:2,z:-22.5,y:1.9,w:2.5,d:2.5},{x:0,z:-26,y:2.2,w:3,d:3}
+];
+let velocity=new THREE.Vector3(),previous=[null,null],pressed=[false,false],checkpoint={x:0,y:0,z:0},won=false,last=performance.now(),jumpLatch=false;
+const v=new THREE.Vector3(),worldHand=new THREE.Vector3(),oldHand=new THREE.Vector3();
+function reset(){rig.object3D.position.set(0,0.05,0);velocity.set(0,0,0);previous=[null,null];checkpoint={x:0,y:0,z:0};won=false;status.textContent='Push off with your hands to move!';}
+resetBtn.addEventListener('click',reset);
+function controllerPressed(i){
+ const c=hands[i].components['tracked-controls'];
+ const gp=c&&c.controller&&c.controller.gamepad;
+ if(!gp)return false;
+ return (gp.buttons[0]&&gp.buttons[0].pressed)||(gp.buttons[1]&&gp.buttons[1].pressed);
+}
+function handWorld(i){
+ hands[i].object3D.getWorldPosition(worldHand);
+ return worldHand.clone();
+}
+function touchingSurface(p){
+ for(const pad of pads){
+  const top=pad.y;
+  if(Math.abs(p.x-pad.x)<pad.w/2+.12&&Math.abs(p.z-pad.z)<pad.d/2+.12&&Math.abs(p.y-top)<.28)return pad;
+ }
+ return null;
+}
+function update(){
+ const now=performance.now(),dt=Math.min(.035,(now-last)/1000);last=now;
+ if(!won&&scene.is('vr-mode')){
+  const body=rig.object3D.position;
+  let push=new THREE.Vector3();
+  for(let i=0;i<2;i++){
+   const p=handWorld(i),old=previous[i],surface=touchingSurface(p);
+   const isPressed=controllerPressed(i);
+   if(old&&surface){
+    const dx=p.x-old.x,dy=p.y-old.y,dz=p.z-old.z;
+    // Pushing a planted hand away from the body propels the player in the opposite direction.
+    if(Math.abs(dy)<.16&&Math.hypot(dx,dz)<.22){
+     push.x-=dx*1.9;push.z-=dz*1.9;push.y+=Math.max(0,-dy)*1.1;
+    }
+   }
+   if(isPressed&&!pressed[i]&&body.y<.6){velocity.y=3.8;}
+   pressed[i]=isPressed;previous[i]=p;
+  }
+  velocity.add(push);
+  velocity.y-=9.8*dt;
+  velocity.multiplyScalar(Math.pow(.985,dt*60));
+  body.addScaledVector(velocity,dt);
+  // Platform landing and checkpoint handling.
+  let landed=null;
+  const headY=body.y+1.6;
+  for(const pad of pads){
+   if(Math.abs(body.x-pad.x)<pad.w/2-.22&&Math.abs(body.z-pad.z)<pad.d/2-.22&&body.y<=pad.y&&body.y>=pad.y-.24&&velocity.y<=0){landed=pad;break;}
+  }
+  if(landed){body.y=landed.y;velocity.y=0;if(landed.z===-15.5){checkpoint={x:-2,y:1.1,z:-15.5};}}
+  if(body.y< -4){body.set(checkpoint.x,checkpoint.y+.05,checkpoint.z);velocity.set(0,0,0);previous=[null,null];status.textContent='Back at checkpoint — try again!';}
+  if(body.z < -24 && Math.abs(body.x)<1.5 && body.y>1.3){won=true;status.textContent='🏆 You completed Bio.monkey!';}
+ }else if(!scene.is('vr-mode')){previous=[null,null];}
+ requestAnimationFrame(update);
+}
+scene.addEventListener('loaded',()=>requestAnimationFrame(update));
+reset();
+})();
+</script>
+</a-scene>
+</body></html>
